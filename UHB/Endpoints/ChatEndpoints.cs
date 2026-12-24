@@ -1,16 +1,17 @@
 ﻿using Microsoft.Extensions.AI;
 using ModelContextProtocol.Client;
 using System.Text.Json;
+using UHB.Extensions.RouteHandlers;
 
 namespace UHB.Endpoints;
 
-public static class ChatEndpoints
+public class ChatEndpoints : IRouteRegistrar
 {
-    public static void MapChatEndpoints(this IEndpointRouteBuilder app)
+    public void MapEndpoints(IEndpointRouteBuilder app)
     {
         app.MapPost("/api/chat", async (ChatRequest request, IChatClient chat, IConfiguration configuration, ILoggerFactory loggerFactory, HttpContext ctx, CancellationToken ct) =>
         {
-            Ilogger logger = loggerFactory.CreateLogger("ChatEndpoint");
+            ILogger logger = loggerFactory.CreateLogger("ChatEndpoint");
 
             if (request.Messages is null || request.Messages.Count == 0)
                 return Results.BadRequest("At least one message is required.");
