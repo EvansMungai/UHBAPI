@@ -1,4 +1,5 @@
 using UHB.Extensions;
+using UHB.Extensions.ServiceHandlers;
 
 // Load .env before building so its values flow into configuration.
 DotNetEnv.Env.Load();
@@ -22,6 +23,10 @@ if (!useStreamableHttp)
 }
 
 builder.Services.RegisterServices(builder.Configuration);
+if (useStreamableHttp)
+{
+    builder.Services.ConfigureChatClient(builder.Configuration);
+}
 
 var app = builder.BuildApp(useStreamableHttp);
 
