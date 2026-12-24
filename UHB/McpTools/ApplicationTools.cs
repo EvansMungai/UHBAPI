@@ -1,12 +1,12 @@
-using System.ComponentModel;
-using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using System.ComponentModel;
+using System.Security.Claims;
 using UHB.Application.Dtos.Application;
 using UHB.Application.Usecases.Applications;
-using UHB.Features.AuthenticationManagement.Services.Authentication.Token;
+using UHB.Features.StudentManagement;
 
 namespace UHB.McpTools;
 
@@ -19,9 +19,7 @@ public static class ApplicationTools
         "Students see only their own applications, matrons only accepted or assigned ones. " +
         "With no arguments, the result is every application visible to the caller, so for 'how many' " +
         "count the returned items. All arguments are optional and combine: each one narrows the result.")]
-    public static async Task<List<ApplicationDto>> GetApplications(
-        IApplicationService service,
-        RequestContext<CallToolRequestParams> context,
+    public static async Task<List<ApplicationDto>> GetApplications(IApplicationService service, StudentAccess access, RequestContext<CallToolRequestParams> context,
         [Description("Optional application number. Omit unless asking about one specific application.")] int? id = null,
         [Description("Optional student registration number, including forward slashes, e.g. 'SCT211-0001/2023'. Pass it as-is; do not URL-encode it. Omit for the caller's own or all applications.")] string? regNo = null,
         [Description("Optional filter: 'accepted', 'rejected' or 'assigned' (a room has been assigned). Any other value or omitted applies no filter.")] string? filter = null)
@@ -30,30 +28,26 @@ public static class ApplicationTools
         if (context.User?.Identity?.IsAuthenticated != true)
             throw new McpException("Access denied: applications are only available to a signed-in caller over HTTP.");
 
-        return await GetVisibleApplicationsAsync(service, context.User, id, regNo, filter);
+        return await GetVisibleApplicationsAsync(service, access, context.User, id, regNo, filter);
     }
 
     [Authorize(Policy = "CanAccessStudentDetails")]
     [McpServerTool, Description("Creates a new hostel application and returns the created application.")]
-    public static async Task<ApplicationDto> CreateApplication(
-        IApplicationService service,
-        RequestContext<CallToolRequestParams> context,
+    public static async Task<ApplicationDto> CreateApplication(IApplicationService service, StudentAccess access, RequestContext<CallToolRequestParams> context,
         [Description("The application details to create.")] ApplicationCreateDto application)
     {
-        ScopeToCaller(context, application);
+        await access.ScopeToCallerAsync(context.User, application);
         return await service.CreateApplication(application);
     }
 
     [Authorize(Policy = "CanAccessStudentDetails")]
     [McpServerTool, Description("Updates the details of an existing application.")]
-    public static async Task<string> UpdateApplicationDetails(
-        IApplicationService service,
-        RequestContext<CallToolRequestParams> context,
+    public static async Task<string> UpdateApplicationDetails(IApplicationService service, StudentAccess access, RequestContext<CallToolRequestParams> context,
         [Description("The new application details.")] ApplicationCreateDto update,
         [Description("The application number to update.")] int id)
     {
-        await RequireOwnershipAsync(service, context, id);
-        ScopeToCaller(context, update);
+        await access.RequireOwnApplicationAsync(context.User, id);
+        await access.ScopeToCallerAsync(context.User, update);
         await service.UpdateApplicationDetails(update, id);
         return $"Application {id} details updated successfully.";
     }
@@ -62,8 +56,7 @@ public static class ApplicationTools
     [McpServerTool, Description(
         "Updates the status of an application. Use exactly \"Accepted\" or \"Rejected\" (case-sensitive) — " +
         "these are the status values the system queries on.")]
-    public static async Task<string> UpdateApplicationStatus(
-        IApplicationService service,
+    public static async Task<string> UpdateApplicationStatus(IApplicationService service,
         [Description("The new status. Status must be exactly \"Accepted\" or \"Rejected\".")] ApplicationUpdateStatusDto update,
         [Description("The application number to update.")] int id)
     {
@@ -73,8 +66,7 @@ public static class ApplicationTools
 
     [Authorize(Policy = "CanAccessAcceptedApplications")]
     [McpServerTool, Description("Assigns (or changes) the room for an application. An application with a room number counts as 'assigned'.")]
-    public static async Task<string> UpdateRoomNo(
-        IApplicationService service,
+    public static async Task<string> UpdateRoomNo(IApplicationService service,
         [Description("The room assignment for the application.")] ApplicationUpdateRoomDto update,
         [Description("The application number to update.")] int id)
     {
@@ -86,10 +78,11 @@ public static class ApplicationTools
     [McpServerTool, Description("Deletes an application.")]
     public static async Task<string> RemoveApplication(
         IApplicationService service,
+        StudentAccess access,
         RequestContext<CallToolRequestParams> context,
         [Description("The application number to delete.")] int id)
     {
-        await RequireOwnershipAsync(service, context, id);
+        await access.RequireOwnApplicationAsync(context.User, id);
         await service.RemoveApplication(id);
         return $"Application {id} removed successfully.";
     }
@@ -99,17 +92,16 @@ public static class ApplicationTools
     /// Arguments only ever narrow the result; none of them widens what the caller can see.
     /// </summary>
     private static async Task<List<ApplicationDto>> GetVisibleApplicationsAsync(
-        IApplicationService service, ClaimsPrincipal caller, int? id, string? regNo, string? filter)
+        IApplicationService service, StudentAccess access, ClaimsPrincipal caller, int? id, string? regNo, string? filter)
     {
-        var ownRegNo = caller.FindFirst(TokenService.RegNoClaimType)?.Value;
-
         // Student is checked first, so holding a second role never widens a student's view.
         Func<ApplicationDto, bool> canSee;
         string? studentRegNo = null;
         if (caller.IsInRole("Student"))
         {
+            var ownRegNo = await access.GetOwnRegNoAsync(caller);
             if (string.IsNullOrWhiteSpace(ownRegNo))
-                throw new McpException("Access denied: your token has no registration number. Log in again.");
+                throw new McpException("Access denied: add your student details before viewing applications.");
 
             studentRegNo = ownRegNo;
             canSee = a => IsOwnedBy(a, ownRegNo);
@@ -150,31 +142,4 @@ public static class ApplicationTools
 
     private static bool IsOwnedBy(ApplicationDto application, string regNo)
         => string.Equals(application.RegistrationNo, regNo, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// Refuses a Student writing under another registration number, and fills in their own so an
-    /// update can't blank the application's owner.
-    /// </summary>
-    private static void ScopeToCaller(RequestContext<CallToolRequestParams> context, ApplicationCreateDto application)
-    {
-        if (context.User.GetStudentScope() is not { } ownRegNo)
-            return;
-
-        if (!string.IsNullOrWhiteSpace(application.RegistrationNo)
-            && !string.Equals(application.RegistrationNo, ownRegNo, StringComparison.OrdinalIgnoreCase))
-            throw new UnauthorizedAccessException("Access denied: students can only use their own registration number.");
-
-        application.RegistrationNo = ownRegNo;
-    }
-
-    /// <summary>Refuses a Student touching an application that is missing or not theirs.</summary>
-    private static async Task RequireOwnershipAsync(IApplicationService service, RequestContext<CallToolRequestParams> context, int id)
-    {
-        if (context.User.GetStudentScope() is not { } ownRegNo)
-            return;
-
-        var existing = await service.GetApplication(id);
-        if (existing is null || !IsOwnedBy(existing, ownRegNo))
-            throw new UnauthorizedAccessException("Access denied: you can only change your own applications.");
-    }
 }
