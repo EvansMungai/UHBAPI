@@ -29,6 +29,8 @@ public static class ServiceRegistration
         // Configure Application Services
         serviceCollection.RegisterFeatureServices();
 
+        serviceCollection.ConfigureChatClient(configuration);
+
         // Configure Route registrar
         serviceCollection.RegisterRouteRegistrars();
 
