@@ -25,8 +25,8 @@ public static class MiddlewareConfiguration
                 c.SwaggerEndpoint("/swagger/v1/swagger.json", "UHB API V1");
             });
         }
-        using var scope = app.Services.CreateScope();
-        var routeBuilder = scope.ServiceProvider.GetService<RouteHelper>();
+        using IServiceScope scope = app.Services.CreateScope();
+        RouteHelper? routeBuilder = scope.ServiceProvider.GetService<RouteHelper>();
         routeBuilder?.RegisterRoutes(app);
     }
 }

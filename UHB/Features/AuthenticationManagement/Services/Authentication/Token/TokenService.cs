@@ -9,6 +9,8 @@ namespace UHB.Features.AuthenticationManagement.Services.Authentication.Token;
 
 public class TokenService : ITokenService
 {
+    public const string RegNoClaimType = "regNo";
+
     private readonly JwtOptions _jwtOptions;
     private readonly SymmetricSecurityKey _key;
     private readonly SigningCredentials _creds;
@@ -39,6 +41,9 @@ public class TokenService : ITokenService
              new Claim(ClaimTypes.NameIdentifier, user.Id),
              new Claim("platform", platform.ToLower())
         };
+
+        if (!string.IsNullOrWhiteSpace(user.RegNo))
+            claims.Add(new Claim(RegNoClaimType, user.RegNo));
 
         foreach (string role in roles)
             claims.Add(new Claim(ClaimTypes.Role, role));

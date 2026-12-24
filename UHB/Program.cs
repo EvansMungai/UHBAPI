@@ -1,17 +1,32 @@
 using UHB.Extensions;
 
+// Load .env before building so its values flow into configuration.
+DotNetEnv.Env.Load();
 
+bool useStreamableHttp = !IsStdioMode(args);
 
-var builder = WebApplication.CreateBuilder(args);
+IHostApplicationBuilder builder = useStreamableHttp
+    ? WebApplication.CreateBuilder(args)
+    : Host.CreateApplicationBuilder(args);
 
 builder.Configuration.AddEnvironmentVariables();
-DotNetEnv.Env.Load();
+
+if (!useStreamableHttp)
+{
+    // stdout is reserved for MCP JSON-RPC messages; route all logs to stderr.
+    builder.Logging.ClearProviders();
+    builder.Logging.AddConsole(options =>
+    {
+        options.LogToStandardErrorThreshold = LogLevel.Trace;
+    });
+}
 
 builder.Services.RegisterServices(builder.Configuration);
 
-var app = builder.Build();
+var app = builder.BuildApp(useStreamableHttp);
 
-app.ConfigureMiddleware();
+await app.RunAsync();
 
-
-app.Run();
+static bool IsStdioMode(string[] args) =>
+    args.Contains("--stdio", StringComparer.OrdinalIgnoreCase) ||
+    string.Equals(Environment.GetEnvironmentVariable("UseStdio"), "true", StringComparison.OrdinalIgnoreCase);
