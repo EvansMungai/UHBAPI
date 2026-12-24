@@ -33,6 +33,9 @@ public class AuthenticationService : IAuthenticationService
     {
         UserDomain user = _mapper.Map<UserDomain>(request);
         user.LastLoginTime = DateTime.UtcNow;
+        // Never taken from the request: the number decides whose records the account can see.
+        // It is linked when the student adds their details (StudentAccess).
+        user.RegNo = null;
 
         IdentityResult result = await _userManager.CreateAsync(user, request.Password);
         if (!result.Succeeded)

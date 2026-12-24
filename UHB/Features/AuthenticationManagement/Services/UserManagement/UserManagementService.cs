@@ -1,6 +1,7 @@
 ﻿using AutoMapper;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
 using UHB.Application.Dtos.Authentication;
 using UHB.Application.Dtos.Authentication.User;
 using UHB.Domain.Entities;
@@ -134,8 +135,9 @@ public class UserManagementService : IUserManagementService
 
     public async Task<IResult> ChangeUserPassword(ChangePasswordRequest model, HttpContext context)
     {
-        var userId = _userManager.GetUserId(context.User);
-        var user = await _userManager.FindByIdAsync(userId);
+        // By name: the token's "sub" also maps to NameIdentifier, so GetUserId returns the username.
+        var userName = context.User.FindFirstValue(ClaimTypes.Name);
+        var user = userName is null ? null : await _userManager.FindByNameAsync(userName);
 
         if (user == null) return Results.Unauthorized();
 

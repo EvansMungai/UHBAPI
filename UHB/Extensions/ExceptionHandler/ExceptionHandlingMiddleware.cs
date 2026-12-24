@@ -46,12 +46,14 @@ public class ExceptionHandlingMiddleware
     {
         ArgumentException => StatusCodes.Status400BadRequest,
         KeyNotFoundException => StatusCodes.Status404NotFound,
+        UnauthorizedAccessException => StatusCodes.Status403Forbidden,
         _ => StatusCodes.Status500InternalServerError
     };
 
     private static string GetMessage(int statusCode) => statusCode switch
     {
         StatusCodes.Status400BadRequest => "The request is invalid.",
+        StatusCodes.Status403Forbidden => "You do not have permission to access this resource.",
         StatusCodes.Status404NotFound => "The requested resource was not found",
         _ => "An unexpected error occurred."
     };

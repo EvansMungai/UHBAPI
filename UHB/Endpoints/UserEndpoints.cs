@@ -22,7 +22,10 @@ public class UserEndpoints : IRouteRegistrar
         group.MapDelete("/user/{id}", async (IUserManagementService service, string id) => await service.RemoveUser(id));
         group.MapPut("/user-role/{id}", async (IUserManagementService service, string id, string role) => await service.AssignRoleToUserAsync(id, role));
         //group.MapPut("/user-details/{id}", async (IUserManagementService service, string id, user update) => await service.UpdateUserDetails(id, update));
-        group.MapPut("/change-password", async (IUserManagementService service, ChangePasswordRequest model, HttpContext context) => await service.ChangeUserPassword(model, context));
+
+        // Outside the admin-only group: every signed-in user changes their own password.
+        app.MapPut("/change-password", async (IUserManagementService service, ChangePasswordRequest model, HttpContext context) => await service.ChangeUserPassword(model, context))
+            .WithTags("User Management").RequireAuthorization();
     }
     public void MapRoleEndpoints(IEndpointRouteBuilder app)
     {
